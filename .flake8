@@ -1,0 +1,5 @@
+[flake8]
+exclude = migrations,settings.py,.git,__pycache__,env,node_modules,db.env
+max-line-length = 120
+extend-ignore = E402,E501,F401
+extend-select = F
