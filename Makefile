@@ -1,4 +1,4 @@
-.PHONY: up migrate down
+.PHONY: up migrate down flake8 mypy
 
 ##  Собрать проект
 up:
@@ -11,3 +11,13 @@ migrate:
 ##  Остановить 
 down:
 	docker compose down
+
+##  Запустить flake8
+flake8:
+	docker compose exec django flake8 .
+
+##  Запустить mypy
+mypy:
+	docker compose exec django mypy .
+
+
