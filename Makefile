@@ -1,14 +1,14 @@
-.PHONY: up migrate down flake8 mypy
+.PHONY: up migrate down flake8 mypy pre-commit test
 
 ##  Собрать проект
 up:
 	docker compose up --build
 
-##  Накатить миграции 
+##  Накатить миграции
 migrate:
 	docker compose exec django python manage.py migrate
 
-##  Остановить 
+##  Остановить
 down:
 	docker compose down
 
@@ -20,4 +20,10 @@ flake8:
 mypy:
 	docker compose exec django mypy .
 
+##  Прогнать все pre-commit хуки
+pre-commit:
+	docker compose exec django pre-commit run --all-files
 
+##  Запустить тесты через pytest
+test:
+	docker compose exec django pytest

@@ -6,7 +6,7 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./backups:/backups:ro
-    env_file: 
+    env_file:
       - ./db.env
     ports:
       - "5432:5432"
@@ -14,7 +14,7 @@ services:
       - djangonetwork
 
   django:
-    env_file: 
+    env_file:
       - ./db.env
     build:
       context: .
