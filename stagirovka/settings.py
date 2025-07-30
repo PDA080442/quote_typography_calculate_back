@@ -46,7 +46,17 @@ THIRD_PARTY_APPS = [
     "corsheaders",
 ]
 
-INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS
+PROJECT_APPS = [
+    "users",
+    "catalogue",
+    "registration",
+    "formula",
+    "orders",
+]
+
+INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + PROJECT_APPS
+
+AUTH_USER_MODEL = "users.User"
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
