@@ -16,10 +16,3 @@ class CompanyProfile(models.Model):
     )
     name = models.CharField(max_length=255)
     slug = models.SlugField(unique=True)
-
-
-class ClientProfile(models.Model):
-    user = models.OneToOneField(
-        User, on_delete=models.CASCADE, related_name="client_profile"
-    )
-    phone = models.CharField(max_length=30, blank=True)
