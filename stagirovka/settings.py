@@ -59,6 +59,7 @@ PROJECT_APPS = [
     "registration",
     "formula",
     "orders",
+    "directory",
 ]
 
 INSTALLED_APPS = DJANGO_APPS + DRF_APPS + THIRD_PARTY_APPS + PROJECT_APPS
