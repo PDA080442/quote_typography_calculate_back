@@ -52,42 +52,24 @@ def _collect_override(
 
 
 def _collect_company_settings(company: CompanyProfile) -> dict:
-    # Собирает сохранённое компанией. Если конкретная настройка отсутствует — возвращает 0
+    """
+    Возвращает только явно сохранённые компанией переопределения + формулу.
+    Если какая-то категория не настроена — просто будет пустой список.
+    """
 
-    formats = _collect_override(
-        Format.objects.all(),
-        lambda f: company.format_settings.get(format=f).price,
-        Decimal(0),
-        lambda f: f.code,
-    )
+    def serialize_override(queryset, related_attr_name):
+        result = []
+        for setting in queryset.all():
+            target = getattr(setting, related_attr_name)
+            name = getattr(target, "code", None) or getattr(target, "name", None)
+            result.append({"name": name, "price": _fmt_price(setting.price)})
+        return result
 
-    papers = _collect_override(
-        Paper.objects.all(),
-        lambda p: company.paper_settings.get(paper=p).price,
-        Decimal(0),
-        lambda p: p.name,
-    )
-
-    colors = _collect_override(
-        ColorCoefficient.objects.all(),
-        lambda c: company.color_settings.get(color=c).price,
-        Decimal(0),
-        lambda c: c.name,
-    )
-
-    finishings = _collect_override(
-        Finishing.objects.all(),
-        lambda f: company.finishing_settings.get(finishing=f).price,
-        Decimal(0),
-        lambda f: f.name,
-    )
-
-    deliveries = _collect_override(
-        DeliveryOption.objects.all(),
-        lambda d: company.delivery_settings.get(delivery=d).price,
-        Decimal(0),
-        lambda d: d.name,
-    )
+    formats = serialize_override(company.format_settings, "format")
+    papers = serialize_override(company.paper_settings, "paper")
+    colors = serialize_override(company.color_settings, "color")
+    finishings = serialize_override(company.finishing_settings, "finishing")
+    deliveries = serialize_override(company.delivery_settings, "delivery")
 
     formula_value = company.formula.expression if hasattr(company, "formula") else ""
 
