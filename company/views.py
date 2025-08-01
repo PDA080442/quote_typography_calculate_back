@@ -4,6 +4,8 @@ from rest_framework.permissions import AllowAny
 from rest_framework import status
 from drf_spectacular.utils import extend_schema, OpenApiResponse
 from django.shortcuts import get_object_or_404
+from decimal import Decimal
+from typing import Callable
 
 from users.models import CompanyProfile
 from catalogue.models import (
@@ -22,57 +24,72 @@ from formula.models import Formula
 from .serializers import CompanySettingsSerializer
 
 
+def _fmt_price(value: Decimal | None) -> str:
+    # Приводит Decimal к строковому виду без лишних нулей, например: 150.00 -> "150"
+
+    if value is None:
+        return "0"
+    if value == value.quantize(1):  # целое число
+        return str(int(value))
+    return format(value.normalize(), "f")  # обрезает незначащие нули
+
+
+def _collect_override(
+    all_qs,
+    get_setting: Callable[[object], Decimal],
+    default: Decimal,
+    name_extractor: Callable[[object], str],
+) -> list[dict]:
+    # Для каждого объекта из all_qs пытаемся взять сохранённую настройку, иначе — дефолт (в этом случае 0) и форматируем
+    result = []
+    for obj in all_qs:
+        try:
+            price = get_setting(obj)
+        except Exception:  # DoesNotExist-подобное
+            price = default
+        result.append({"name": name_extractor(obj), "price": _fmt_price(price)})
+    return result
+
+
 def _collect_company_settings(company: CompanyProfile) -> dict:
-    # Собирает текущие ценовые настройки компании с откатом на глобальные значения.
+    # Собирает сохранённое компанией. Если конкретная настройка отсутствует — возвращает 0
 
-    formats = []
-    for f in Format.objects.all():
-        try:
-            setting = company.format_settings.get(format=f)
-            price = setting.price
-        except CompanyFormatSetting.DoesNotExist:
-            price = f.base_price
-        formats.append({"name": f.code, "price": str(price)})
+    formats = _collect_override(
+        Format.objects.all(),
+        lambda f: company.format_settings.get(format=f).price,
+        Decimal(0),
+        lambda f: f.code,
+    )
 
-    papers = []
-    for p in Paper.objects.all():
-        try:
-            setting = company.paper_settings.get(paper=p)
-            price = setting.price
-        except CompanyPaperSetting.DoesNotExist:
-            price = p.price_per_unit
-        papers.append({"name": p.name, "price": str(price)})
+    papers = _collect_override(
+        Paper.objects.all(),
+        lambda p: company.paper_settings.get(paper=p).price,
+        Decimal(0),
+        lambda p: p.name,
+    )
 
-    colors = []
-    for c in ColorCoefficient.objects.all():
-        try:
-            setting = company.color_settings.get(color=c)
-            price = setting.price
-        except CompanyColorSetting.DoesNotExist:
-            price = c.value
-        colors.append({"name": c.name, "price": str(price)})
+    colors = _collect_override(
+        ColorCoefficient.objects.all(),
+        lambda c: company.color_settings.get(color=c).price,
+        Decimal(0),
+        lambda c: c.name,
+    )
 
-    finishings = []
-    for f in Finishing.objects.all():
-        try:
-            setting = company.finishing_settings.get(finishing=f)
-            price = setting.price
-        except CompanyFinishingSetting.DoesNotExist:
-            price = f.price
-        finishings.append({"name": f.name, "price": str(price)})
+    finishings = _collect_override(
+        Finishing.objects.all(),
+        lambda f: company.finishing_settings.get(finishing=f).price,
+        Decimal(0),
+        lambda f: f.name,
+    )
 
-    deliveries = []
-    for d in DeliveryOption.objects.all():
-        try:
-            setting = company.delivery_settings.get(delivery=d)
-            price = setting.price
-        except CompanyDeliverySetting.DoesNotExist:
-            price = d.price
-        deliveries.append({"name": d.name, "price": str(price)})
+    deliveries = _collect_override(
+        DeliveryOption.objects.all(),
+        lambda d: company.delivery_settings.get(delivery=d).price,
+        Decimal(0),
+        lambda d: d.name,
+    )
 
-    formula_value = ""
-    if hasattr(company, "formula"):
-        formula_value = company.formula.expression
+    formula_value = company.formula.expression if hasattr(company, "formula") else ""
 
     return {
         "formats": formats,
