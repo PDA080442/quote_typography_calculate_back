@@ -54,13 +54,13 @@ def _collect_override(
 def _collect_company_settings(company: CompanyProfile) -> dict:
     """
     Возвращает только явно сохранённые компанией переопределения + формулу.
-    Если какая-то категория не настроена — просто будет пустой список.
+    Если чего-то нет — будет пустой список.
     """
 
-    def serialize_override(queryset, related_attr_name):
+    def serialize_override(queryset, related_field_name):
         result = []
         for setting in queryset.all():
-            target = getattr(setting, related_attr_name)
+            target = getattr(setting, related_field_name)
             name = getattr(target, "code", None) or getattr(target, "name", None)
             result.append({"name": name, "price": _fmt_price(setting.price)})
         return result
