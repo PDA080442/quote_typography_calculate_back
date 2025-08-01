@@ -1,6 +1,6 @@
 from rest_framework.views import APIView
 from rest_framework.response import Response
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from drf_spectacular.utils import extend_schema, OpenApiResponse
 from django.shortcuts import get_object_or_404
 
@@ -34,15 +34,19 @@ class DirectoryOptionsAPIView(APIView):
 
 
 class CompanySelectAPIView(APIView):
-    permission_classes = (AllowAny,)
+    permission_classes = (IsAuthenticated,)
 
     @extend_schema(
         tags=["Directory"],
         request=CompanySelectionSerializer,
         responses={200: OpenApiResponse(description="Company assortment updated")},
     )
-    def post(self, request, slug):
+    def post(self, request):
+        user = request.user
+        if not hasattr(user, "company_profile"):
+            return Response({"detail": "Not a company user"}, status=400)
+        company = user.company_profile
         serializer = CompanySelectionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        company = serializer.save(company_slug=slug)
-        return Response({"detail": f"selections updated for {company.slug}"})
+        serializer.save(company_slug=company.slug)
+        return Response({"detail": "updated"})

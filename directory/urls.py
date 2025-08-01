@@ -5,5 +5,5 @@ app_name = "directory"
 
 urlpatterns = [
     path("options/", DirectoryOptionsAPIView.as_view(), name="options"),
-    path("select/<slug:slug>/", CompanySelectAPIView.as_view(), name="select"),
+    path("select/", CompanySelectAPIView.as_view(), name="select"),
 ]
