@@ -54,11 +54,12 @@ THIRD_PARTY_APPS = [
 ]
 
 PROJECT_APPS = [
-    "users",
+    "users.apps.UsersConfig",
     "catalogue",
     "registration",
     "formula",
     "orders",
+    "directory",
 ]
 
 INSTALLED_APPS = DJANGO_APPS + DRF_APPS + THIRD_PARTY_APPS + PROJECT_APPS

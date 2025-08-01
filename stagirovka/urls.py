@@ -37,4 +37,6 @@ urlpatterns = [
     ),
     # Auth
     path("auth/", include("registration.urls")),
+    # Directory
+    path("directory/", include("directory.urls", namespace="directory")),
 ]
