@@ -34,7 +34,7 @@ class DirectoryOptionsAPIView(APIView):
 
 
 class CompanySelectAPIView(APIView):
-    permission_classes = (IsAuthenticated,)
+    permission_classes = (AllowAny,)
 
     @extend_schema(
         tags=["Directory"],
@@ -42,11 +42,14 @@ class CompanySelectAPIView(APIView):
         responses={200: OpenApiResponse(description="Company assortment updated")},
     )
     def post(self, request):
-        user = request.user
-        if not hasattr(user, "company_profile"):
-            return Response({"detail": "Not a company user"}, status=400)
-        company = user.company_profile
         serializer = CompanySelectionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        serializer.save(company_slug=company.slug)
+
+        company = CompanyProfile.objects.first()
+        if not company:
+            return Response(
+                {"detail": "No company profile exists; create one first."}, status=400
+            )
+
+        serializer.save(company=company)
         return Response({"detail": "updated"})

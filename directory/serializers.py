@@ -25,9 +25,7 @@ class CompanySelectionSerializer(serializers.Serializer):
         child=serializers.CharField(), required=False
     )
 
-    def save(self, company_slug):
-        company = get_object_or_404(CompanyProfile, slug=company_slug)
-
+    def save(self, company: CompanyProfile):
         if "formats" in self.validated_data:
             qs = Format.objects.filter(code__in=self.validated_data["formats"])
             company.formats.set(qs)
