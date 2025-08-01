@@ -54,7 +54,7 @@ THIRD_PARTY_APPS = [
 ]
 
 PROJECT_APPS = [
-    "users",
+    "users.apps.UsersConfig",
     "catalogue",
     "registration",
     "formula",
