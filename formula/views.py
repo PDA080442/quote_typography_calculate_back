@@ -31,13 +31,8 @@ class CurrentFormulaAPIView(APIView):
                         "description": "Строковое выражение формулы",
                     },
                     "description": {
-                        "type": "object",
-                        "properties": {
-                            "full": {
-                                "type": "string",
-                                "description": "Полное текстовое описание формулы",
-                            },
-                        },
+                        "type": "string",
+                        "description": "Текстовое описание формулы",
                     },
                 },
             }
@@ -48,9 +43,7 @@ class CurrentFormulaAPIView(APIView):
                 summary="Формула с описанием",
                 value={
                     "formula": "(base_price + color_cost + paper_cost + finish_cost) * quantity + delivery_cost",
-                    "description": {
-                        "full": DEFAULT_DESCRIPTION_FULL,
-                    },
+                    "description": DEFAULT_DESCRIPTION_FULL,
                 },
                 response_only=True,
             )
@@ -79,13 +72,11 @@ class CurrentFormulaAPIView(APIView):
         else:
             formula = DEFAULT_FORMULA
 
-        description_full = DEFAULT_DESCRIPTION_FULL
+        description = DEFAULT_DESCRIPTION_FULL
 
         return Response(
             {
                 "formula": formula,
-                "description": {
-                    "full": description_full,
-                },
+                "description": description,
             }
         )
