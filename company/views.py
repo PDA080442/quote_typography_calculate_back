@@ -19,7 +19,6 @@ from catalogue.models import (
     CompanyFinishingSetting,
     CompanyDeliverySetting,
 )
-from formula.models import Formula
 from .serializers import CompanySettingsSerializer
 
 
@@ -46,19 +45,12 @@ def _collect_company_settings(company: CompanyProfile) -> dict:
     finishings = serialize_override(company.finishing_settings, "finishing")
     delivery_options = serialize_override(company.delivery_settings, "delivery")
 
-    formula_value = ""
-    # Берём формулу, если есть
-    formula_obj = getattr(company, "formula", None)
-    if formula_obj:
-        formula_value = formula_obj.expression or ""
-
     return {
         "formats": formats,
         "color_options": color_options,  # internal snake_case
         "papers": papers,
         "finishings": finishings,
         "delivery_options": delivery_options,  # internal snake_case
-        "formula": formula_value,
     }
 
 
@@ -69,7 +61,7 @@ class CompanyDirectorySettingsAPIView(APIView):
         tags=["Company"],
         responses={200: CompanySettingsSerializer},
         description=(
-            "Получить текущие переопределённые цены и формулу для компании. "
+            "Получить текущие переопределённые цены для компании. "
             "Берёт первую компанию, пока нет аутентификации."
         ),
     )
@@ -83,8 +75,6 @@ class CompanyDirectorySettingsAPIView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         payload = _collect_company_settings(company)
-        # Передаем словарь в сериализатор: поля сериализатора camelCase, но
-        # internal source — snake_case, поэтому работает.
         serializer = CompanySettingsSerializer(instance=payload)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
@@ -97,7 +87,7 @@ class CompanyPriceSettingsAPIView(APIView):
         request=CompanySettingsSerializer,
         responses={200: OpenApiResponse(description="Настройки сохранены")},
         description=(
-            "Обновить или задать переопределённые цены по категориям и формулу для компании."
+            "Обновить или задать переопределённые цены по категориям для компании."
         ),
     )
     def post(self, request):
@@ -150,10 +140,5 @@ class CompanyPriceSettingsAPIView(APIView):
             CompanyDeliverySetting.objects.update_or_create(
                 company=company, delivery=d, defaults={"price": Decimal(item["price"])}
             )
-
-        # Формула
-        Formula.objects.update_or_create(
-            company=company, defaults={"expression": validated.get("formula", "")}
-        )
 
         return Response({"detail": "saved"}, status=status.HTTP_200_OK)
