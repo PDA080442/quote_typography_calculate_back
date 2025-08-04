@@ -9,12 +9,15 @@ from users.models import CompanyProfile
 DEFAULT_FORMULA = (
     "(base_price + color_cost + paper_cost + finish_cost) * quantity + delivery_cost"
 )
-DEFAULT_DESCRIPTION_FULL = (
-    "Стоимость рассчитывается как (base_price + color_cost + paper_cost + finish_cost) * quantity + delivery_cost, "
-    "где base_price — базовая цена формата, color_cost — стоимость цветности, "
-    "paper_cost — стоимость бумаги, finish_cost — сумма выбранных финишингов, "
-    "quantity — тираж, delivery_cost — доставка."
-)
+DEFAULT_DESCRIPTION_LINES = [
+    "Стоимость рассчитывается как (base_price + color_cost + paper_cost + finish_cost) * quantity + delivery_cost.",
+    "base_price — базовая цена формата.",
+    "color_cost — стоимость цветности.",
+    "paper_cost — стоимость бумаги.",
+    "finish_cost — сумма выбранных финишингов.",
+    "quantity — тираж.",
+    "delivery_cost — доставка.",
+]
 
 
 class CurrentFormulaAPIView(APIView):
@@ -31,8 +34,9 @@ class CurrentFormulaAPIView(APIView):
                         "description": "Строковое выражение формулы",
                     },
                     "description": {
-                        "type": "string",
-                        "description": "Текстовое описание формулы",
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Пошаговое текстовое описание формулы",
                     },
                 },
             }
@@ -40,17 +44,17 @@ class CurrentFormulaAPIView(APIView):
         examples=[
             OpenApiExample(
                 "Пример ответа",
-                summary="Формула с описанием",
+                summary="Формула с описанием по строкам",
                 value={
-                    "formula": "(base_price + color_cost + paper_cost + finish_cost) * quantity + delivery_cost",
-                    "description": DEFAULT_DESCRIPTION_FULL,
+                    "formula": DEFAULT_FORMULA,
+                    "description": DEFAULT_DESCRIPTION_LINES,
                 },
                 response_only=True,
             )
         ],
         description=(
-            "Получить формулу расчёта итоговой цены и её текстовое описание. "
-            "Можно указать конкретную компанию через query-параметр `?company=slug`."
+            "Получить формулу расчёта итоговой цены и её описание по строкам. "
+            "Можно указать конкретную компанию через query-параметр company=slug`."
         ),
     )
     def get(self, request):
@@ -72,11 +76,9 @@ class CurrentFormulaAPIView(APIView):
         else:
             formula = DEFAULT_FORMULA
 
-        description = DEFAULT_DESCRIPTION_FULL
-
         return Response(
             {
                 "formula": formula,
-                "description": description,
+                "description": DEFAULT_DESCRIPTION_LINES,
             }
         )
