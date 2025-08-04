@@ -11,6 +11,10 @@ from catalogue.models import (
     CompanyColorSetting,
     CompanyFinishingSetting,
     CompanyDeliverySetting,
+    Format,
+    Paper,
+    ColorCoefficient,
+    DeliveryOption,
     Finishing,
 )
 
@@ -123,6 +127,7 @@ class QuoteCreateSerializer(serializers.Serializer):
     def create(self, validated_data):
         """
         Делает расчёт по фиксированной формуле, создаёт PrintOrder и возвращает его.
+        При отсутствии override берёт дефолтные значения из справочников.
         """
         company = self.context.get("company") or CompanyProfile.objects.first()
         if not company:
@@ -133,47 +138,70 @@ class QuoteCreateSerializer(serializers.Serializer):
         color_name = validated_data["color"]
         delivery_name = validated_data["delivery"]
         finishing_raw = validated_data.get("finishing", "") or ""
-        # Разбирает строку финишинга в список, обрезает пробелы
         finishing_names = [f.strip() for f in finishing_raw.split(",") if f.strip()]
 
-        # Получает переопределённые настройки (404, если нет)
-        fmt_setting = get_object_or_404(
-            CompanyFormatSetting, company=company, format__code=fmt_code
-        )
-        paper_setting = get_object_or_404(
-            CompanyPaperSetting, company=company, paper__name=paper_name
-        )
-        color_setting = get_object_or_404(
-            CompanyColorSetting, company=company, color__name=color_name
-        )
+        # Формат: fallback на базовый
+        try:
+            fmt_setting = CompanyFormatSetting.objects.get(
+                company=company, format__code=fmt_code
+            )
+            base_price = fmt_setting.price
+            fmt_obj = fmt_setting.format
+        except CompanyFormatSetting.DoesNotExist:
+            fmt_obj = get_object_or_404(Format, code=fmt_code)
+            base_price = fmt_obj.base_price
 
+        # Бумага
+        try:
+            paper_setting = CompanyPaperSetting.objects.get(
+                company=company, paper__name=paper_name
+            )
+            paper_cost = paper_setting.price
+            paper_obj = paper_setting.paper
+        except CompanyPaperSetting.DoesNotExist:
+            paper_obj = get_object_or_404(Paper, name=paper_name)
+            paper_cost = paper_obj.price_per_unit
+
+        # Цветность
+        try:
+            color_setting = CompanyColorSetting.objects.get(
+                company=company, color__name=color_name
+            )
+            color_cost = color_setting.price
+            color_obj = color_setting.color
+        except CompanyColorSetting.DoesNotExist:
+            color_obj = get_object_or_404(ColorCoefficient, name=color_name)
+            color_cost = color_obj.value
+
+        # Финишинг: сумма по каждому, с fallback
         finish_cost = Decimal(0)
-        if finishing_names:
-            finish_settings = CompanyFinishingSetting.objects.filter(
-                company=company, finishing__name__in=finishing_names
-            ).select_related("finishing")
-            existing = {fs.finishing.name for fs in finish_settings}
-            missing = set(finishing_names) - existing
-            if missing:
-                raise serializers.ValidationError(
-                    f"Финишинг(и) не настроены: {', '.join(missing)}"
+        finishing_objs = []
+        for name in finishing_names:
+            try:
+                fs_setting = CompanyFinishingSetting.objects.get(
+                    company=company, finishing__name=name
                 )
-            for fs in finish_settings:
-                finish_cost += fs.price
+                finish_cost += fs_setting.price
+                finishing_objs.append(fs_setting.finishing)
+            except CompanyFinishingSetting.DoesNotExist:
+                fin_obj = get_object_or_404(Finishing, name=name)
+                finish_cost += fin_obj.price
+                finishing_objs.append(fin_obj)
 
-        delivery_setting = get_object_or_404(
-            CompanyDeliverySetting, company=company, delivery__name=delivery_name
-        )
+        # Доставка
+        try:
+            delivery_setting = CompanyDeliverySetting.objects.get(
+                company=company, delivery__name=delivery_name
+            )
+            delivery_cost = delivery_setting.price
+            delivery_obj = delivery_setting.delivery
+        except CompanyDeliverySetting.DoesNotExist:
+            delivery_obj = get_object_or_404(DeliveryOption, name=delivery_name)
+            delivery_cost = delivery_obj.price
 
         quantity = validated_data["quantity"]
 
-        # Компоненты стоимости
-        base_price = fmt_setting.price
-        color_cost = color_setting.price
-        paper_cost = paper_setting.price
-        delivery_cost = delivery_setting.price
-
-        # Фиксированная формула: (base_price + color_cost + paper_cost + finish_cost) * quantity + delivery_cost
+        # Формула: (base_price + color_cost + paper_cost + finish_cost) * quantity + delivery_cost
         subtotal_per_unit = base_price + color_cost + paper_cost + finish_cost
         total = subtotal_per_unit * quantity + delivery_cost
 
@@ -189,18 +217,18 @@ class QuoteCreateSerializer(serializers.Serializer):
         # Создаёт заказ
         order = PrintOrder.objects.create(
             company=company,
-            format=fmt_setting.format,
-            paper=paper_setting.paper,
-            color=color_setting.color,
+            format=fmt_obj,
+            paper=paper_obj,
+            color=color_obj,
             quantity=quantity,
-            delivery=delivery_setting.delivery,
+            delivery=delivery_obj,
             address=validated_data.get("address", ""),
             comment=validated_data.get("comment", ""),
             total_price=total,
             price_breakdown=breakdown,
         )
-        if finishing_names:
-            order.finishing.set(Finishing.objects.filter(name__in=finishing_names))
+        if finishing_objs:
+            order.finishing.set(finishing_objs)
 
         return order
 
