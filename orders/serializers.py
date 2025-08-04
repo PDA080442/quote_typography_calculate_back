@@ -98,9 +98,6 @@ class QuoteOptionsSerializer(serializers.Serializer):
                 "delivery": ["Курьер"],
                 "address": "ул. Примерная, 10",
                 "comment": "Нужно срочно",
-                "client_name": "Иван",
-                "client_email": "ivan@example.com",
-                "client_phone": "+37060000000",
             },
             request_only=True,
         )
@@ -131,9 +128,6 @@ class QuoteCreateSerializer(serializers.Serializer):
     comment = serializers.CharField(
         required=False, allow_blank=True, help_text="Комментарий от клиента"
     )
-    client_name = serializers.CharField(required=False, allow_blank=True)
-    client_email = serializers.EmailField(required=False, allow_blank=True)
-    client_phone = serializers.CharField(required=False, allow_blank=True)
 
     def validate_format(self, value):
         if not isinstance(value, list) or len(value) == 0:
@@ -229,9 +223,6 @@ class QuoteCreateSerializer(serializers.Serializer):
             delivery=delivery_setting.delivery,
             address=validated_data.get("address", ""),
             comment=validated_data.get("comment", ""),
-            client_name=validated_data.get("client_name", ""),
-            client_email=validated_data.get("client_email", ""),
-            client_phone=validated_data.get("client_phone", ""),
             total_price=total,
             price_breakdown=breakdown,
         )
