@@ -3,55 +3,9 @@ from rest_framework.response import Response
 from rest_framework.permissions import AllowAny
 from rest_framework import status
 from drf_spectacular.utils import extend_schema, OpenApiResponse
-from django.shortcuts import get_object_or_404
-from decimal import Decimal
 
 from users.models import CompanyProfile
-from catalogue.models import (
-    Format,
-    Paper,
-    ColorCoefficient,
-    Finishing,
-    DeliveryOption,
-    CompanyFormatSetting,
-    CompanyPaperSetting,
-    CompanyColorSetting,
-    CompanyFinishingSetting,
-    CompanyDeliverySetting,
-)
 from .serializers import CompanySettingsSerializer
-
-
-def _fmt_price(value: Decimal | None) -> str:
-    if value is None:
-        return "0"
-    if value == value.quantize(1):
-        return str(int(value))
-    return format(value.normalize(), "f")
-
-
-def _collect_company_settings(company: CompanyProfile) -> dict:
-    def serialize_override(queryset, related_field_name):
-        result = []
-        for setting in queryset.all():
-            target = getattr(setting, related_field_name)
-            name = getattr(target, "code", None) or getattr(target, "name", None)
-            result.append({"name": name, "price": _fmt_price(setting.price)})
-        return result
-
-    formats = serialize_override(company.format_settings, "format")
-    papers = serialize_override(company.paper_settings, "paper")
-    color_options = serialize_override(company.color_settings, "color")
-    finishings = serialize_override(company.finishing_settings, "finishing")
-    delivery_options = serialize_override(company.delivery_settings, "delivery")
-
-    return {
-        "formats": formats,
-        "color_options": color_options,  # internal snake_case
-        "papers": papers,
-        "finishings": finishings,
-        "delivery_options": delivery_options,  # internal snake_case
-    }
 
 
 class CompanyDirectorySettingsAPIView(APIView):
@@ -74,8 +28,8 @@ class CompanyDirectorySettingsAPIView(APIView):
                 },
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        payload = _collect_company_settings(company)
-        serializer = CompanySettingsSerializer(instance=payload)
+        # Передаёт сам объект company — сериалайзер соберёт текущие override-цены
+        serializer = CompanySettingsSerializer(instance=company)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
 
@@ -102,43 +56,5 @@ class CompanyPriceSettingsAPIView(APIView):
 
         serializer = CompanySettingsSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        validated = serializer.validated_data
-
-        # Форматы
-        for item in validated.get("formats", []):
-            fmt = get_object_or_404(Format, code=item["name"])
-            CompanyFormatSetting.objects.update_or_create(
-                company=company, format=fmt, defaults={"price": Decimal(item["price"])}
-            )
-
-        # Бумага
-        for item in validated.get("papers", []):
-            pap = get_object_or_404(Paper, name=item["name"])
-            CompanyPaperSetting.objects.update_or_create(
-                company=company, paper=pap, defaults={"price": Decimal(item["price"])}
-            )
-
-        # Цветовые опции / коэффициенты
-        for item in validated.get("color_options", []):
-            col = get_object_or_404(ColorCoefficient, name=item["name"])
-            CompanyColorSetting.objects.update_or_create(
-                company=company, color=col, defaults={"price": Decimal(item["price"])}
-            )
-
-        # Финишинг
-        for item in validated.get("finishings", []):
-            fin = get_object_or_404(Finishing, name=item["name"])
-            CompanyFinishingSetting.objects.update_or_create(
-                company=company,
-                finishing=fin,
-                defaults={"price": Decimal(item["price"])},
-            )
-
-        # Доставка
-        for item in validated.get("delivery_options", []):
-            d = get_object_or_404(DeliveryOption, name=item["name"])
-            CompanyDeliverySetting.objects.update_or_create(
-                company=company, delivery=d, defaults={"price": Decimal(item["price"])}
-            )
-
+        serializer.save(company=company)
         return Response({"detail": "saved"}, status=status.HTTP_200_OK)

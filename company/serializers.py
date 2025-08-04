@@ -1,6 +1,30 @@
 from rest_framework import serializers
 from drf_spectacular.utils import extend_schema_serializer, OpenApiExample
 from decimal import Decimal
+from django.shortcuts import get_object_or_404
+
+from catalogue.models import (
+    Format,
+    Paper,
+    ColorCoefficient,
+    Finishing,
+    DeliveryOption,
+    CompanyFormatSetting,
+    CompanyPaperSetting,
+    CompanyColorSetting,
+    CompanyFinishingSetting,
+    CompanyDeliverySetting,
+)
+from users.models import CompanyProfile
+
+
+def _fmt_price(value: Decimal | None) -> str:
+    # Форматирует Decimal в компактную строку для API
+    if value is None:
+        return "0"
+    if value == value.quantize(1):
+        return str(int(value))
+    return format(value.normalize(), "f")
 
 
 class PriceItemSerializer(serializers.Serializer):
@@ -12,7 +36,6 @@ class PriceItemSerializer(serializers.Serializer):
     )
 
     def validate_price(self, value):
-        # Приводим к Decimal, но храним как строку — проверка корректности
         try:
             Decimal(value)
         except Exception:
@@ -38,7 +61,7 @@ class PriceItemSerializer(serializers.Serializer):
         ),
         OpenApiExample(
             "Пример запроса обновления",
-            summary="Тело запроса для обновления цен (формула не передаётся)",
+            summary="Тело запроса для обновления цен",
             value={
                 "formats": [{"name": "A4", "price": "120.00"}],
                 "colorOptions": [{"name": "4+4", "price": "60.00"}],
@@ -52,15 +75,25 @@ class PriceItemSerializer(serializers.Serializer):
 )
 class CompanySettingsSerializer(serializers.Serializer):
     formats = PriceItemSerializer(
-        help_text="Форматы с переопределёнными ценами", many=True
+        help_text="Форматы с переопределёнными ценами", many=True, required=False
     )
     colorOptions = PriceItemSerializer(
-        source="color_options", help_text="Цветовые коэффициенты / наценки", many=True
+        source="color_options",
+        help_text="Цветовые коэффициенты / наценки",
+        many=True,
+        required=False,
     )
-    papers = PriceItemSerializer(help_text="Типы бумаги с ценами", many=True)
-    finishings = PriceItemSerializer(help_text="Варианты финишинга с ценами", many=True)
+    papers = PriceItemSerializer(
+        help_text="Типы бумаги с ценами", many=True, required=False
+    )
+    finishings = PriceItemSerializer(
+        help_text="Варианты финишинга с ценами", many=True, required=False
+    )
     deliveryOptions = PriceItemSerializer(
-        source="delivery_options", help_text="Способы доставки с ценами", many=True
+        source="delivery_options",
+        help_text="Способы доставки с ценами",
+        many=True,
+        required=False,
     )
     formula = serializers.CharField(
         help_text="Строка формулы для расчёта итоговой цены",
@@ -69,7 +102,7 @@ class CompanySettingsSerializer(serializers.Serializer):
     )
 
     def to_internal_value(self, data):
-        # Поддержать приём как camelCase, так и snake_case на входе
+        # Поддержка snake_case на входе
         transformed = dict(data)
         if "color_options" in data and "colorOptions" not in data:
             transformed["colorOptions"] = data["color_options"]
@@ -88,3 +121,70 @@ class CompanySettingsSerializer(serializers.Serializer):
                     f"Запрещённое выражение в формуле: {token}"
                 )
         return value
+
+    def to_representation(self, instance):
+        if isinstance(instance, CompanyProfile):
+            # Собирает переопределённые цены по категориям
+            def serialize_override(queryset, related_field_name):
+                result = []
+                for setting in queryset.all():
+                    target = getattr(setting, related_field_name)
+                    name = getattr(target, "code", None) or getattr(
+                        target, "name", None
+                    )
+                    result.append({"name": name, "price": _fmt_price(setting.price)})
+                return result
+
+            payload = {
+                "formats": serialize_override(instance.format_settings, "format"),
+                "color_options": serialize_override(instance.color_settings, "color"),
+                "papers": serialize_override(instance.paper_settings, "paper"),
+                "finishings": serialize_override(
+                    instance.finishing_settings, "finishing"
+                ),
+                "delivery_options": serialize_override(
+                    instance.delivery_settings, "delivery"
+                ),
+            }
+            return super().to_representation(payload)
+        else:
+            return super().to_representation(instance)
+
+    def save(self, company: CompanyProfile):
+        """
+        Применяет переопределённые цены для компании.
+        """
+        if not hasattr(self, "validated_data"):
+            raise RuntimeError("Serializer must be validated before calling save()")
+
+        category_map = {
+            "formats": (Format, CompanyFormatSetting, "format", "code"),
+            "color_options": (ColorCoefficient, CompanyColorSetting, "color", "name"),
+            "papers": (Paper, CompanyPaperSetting, "paper", "name"),
+            "finishings": (Finishing, CompanyFinishingSetting, "finishing", "name"),
+            "delivery_options": (
+                DeliveryOption,
+                CompanyDeliverySetting,
+                "delivery",
+                "name",
+            ),
+        }
+
+        for field_key, (
+            source_model,
+            override_model,
+            related_name,
+            lookup_field,
+        ) in category_map.items():
+            incoming_list = self.validated_data.get(field_key, [])
+            for item in incoming_list:
+                lookup_value = item["name"]
+                price = Decimal(item["price"])
+                lookup_kwargs = {lookup_field: lookup_value}
+                target_obj = get_object_or_404(source_model, **lookup_kwargs)
+                override_kwargs = {"company": company, related_name: target_obj}
+                override_model.objects.update_or_create(
+                    **override_kwargs, defaults={"price": price}
+                )
+
+        return company
