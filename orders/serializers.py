@@ -29,9 +29,6 @@ class PrintOrderSerializer(serializers.ModelSerializer):
         model = PrintOrder
         fields = [
             "id",
-            "client_name",
-            "client_email",
-            "client_phone",
             "company",
             "format",
             "paper",
@@ -90,12 +87,12 @@ class QuoteOptionsSerializer(serializers.Serializer):
             "Example request",
             summary="Тело запроса на создание котировки",
             value={
-                "format": ["A4"],
-                "color": ["4+4"],
-                "paper": ["офсетная 80 г/кв. м"],
+                "format": "A4",
+                "color": "4+4",
+                "paper": "офсетная 80 г/кв. м",
                 "quantity": 1000,
-                "finishing": ["ламинация"],
-                "delivery": ["Курьер"],
+                "finishing": "ламинация, биговка",
+                "delivery": "Курьер",
                 "address": "ул. Примерная, 10",
                 "comment": "Нужно срочно",
             },
@@ -104,50 +101,24 @@ class QuoteOptionsSerializer(serializers.Serializer):
     ],
 )
 class QuoteCreateSerializer(serializers.Serializer):
-    format = serializers.ListField(
-        child=serializers.CharField(),
-        help_text="Массив, берётся первый элемент — код формата, например ['A4']",
-    )
-    color = serializers.ListField(
-        child=serializers.CharField(),
-        help_text="Массив, берётся первый элемент — цветность, например ['4+4']",
-    )
-    paper = serializers.ListField(
-        child=serializers.CharField(),
-        help_text="Массив, берётся первый элемент — название бумаги, например ['офсетная 80 г/кв. м']",
+    format = serializers.CharField(help_text="Код формата, например 'A4'")
+    color = serializers.CharField(help_text="Название цветности, например '4+4'")
+    paper = serializers.CharField(
+        help_text="Название бумаги, например 'офсетная 80 г/кв. м'"
     )
     quantity = serializers.IntegerField(min_value=1, help_text="Тираж")
-    finishing = serializers.ListField(
-        child=serializers.CharField(), required=False, help_text="Список финишингов"
+    finishing = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        help_text="Финишинг, например 'ламинация, биговка'",
     )
-    delivery = serializers.ListField(
-        child=serializers.CharField(),
-        help_text="Массив, берётся первый элемент — способ доставки, например ['Курьер']",
+    delivery = serializers.CharField(
+        help_text="Название способа доставки, например 'Курьер'"
     )
     address = serializers.CharField(help_text="Адрес доставки / получения")
     comment = serializers.CharField(
         required=False, allow_blank=True, help_text="Комментарий от клиента"
     )
-
-    def validate_format(self, value):
-        if not isinstance(value, list) or len(value) == 0:
-            raise serializers.ValidationError("Format must be a non-empty list.")
-        return value
-
-    def validate_color(self, value):
-        if not isinstance(value, list) or len(value) == 0:
-            raise serializers.ValidationError("Color must be a non-empty list.")
-        return value
-
-    def validate_paper(self, value):
-        if not isinstance(value, list) or len(value) == 0:
-            raise serializers.ValidationError("Paper must be a non-empty list.")
-        return value
-
-    def validate_delivery(self, value):
-        if not isinstance(value, list) or len(value) == 0:
-            raise serializers.ValidationError("Delivery must be a non-empty list.")
-        return value
 
     def create(self, validated_data):
         """
@@ -157,11 +128,13 @@ class QuoteCreateSerializer(serializers.Serializer):
         if not company:
             raise serializers.ValidationError("Компания не найдена.")
 
-        fmt_code = validated_data["format"][0]
-        paper_name = validated_data["paper"][0]
-        color_name = validated_data["color"][0]
-        delivery_name = validated_data["delivery"][0]
-        finishing_names = validated_data.get("finishing", [])
+        fmt_code = validated_data["format"]
+        paper_name = validated_data["paper"]
+        color_name = validated_data["color"]
+        delivery_name = validated_data["delivery"]
+        finishing_raw = validated_data.get("finishing", "") or ""
+        # Разбирает строку финишинга в список, обрезает пробелы
+        finishing_names = [f.strip() for f in finishing_raw.split(",") if f.strip()]
 
         # Получает переопределённые настройки (404, если нет)
         fmt_setting = get_object_or_404(
