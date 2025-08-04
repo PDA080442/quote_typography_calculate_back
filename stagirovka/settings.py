@@ -60,6 +60,7 @@ PROJECT_APPS = [
     "formula",
     "orders",
     "directory",
+    "company.apps.CompanyConfig",
 ]
 
 INSTALLED_APPS = DJANGO_APPS + DRF_APPS + THIRD_PARTY_APPS + PROJECT_APPS
