@@ -20,6 +20,9 @@ from catalogue.models import (
 
 
 def _fmt_decimal(d: Decimal) -> str:
+    """
+    Преобразует Decimal в компактную строку без лишних нулей, например: 150.00 -> 150
+    """
     if d is None:
         return "0"
     if d == d.quantize(1):
@@ -27,9 +30,79 @@ def _fmt_decimal(d: Decimal) -> str:
     return format(d.normalize(), "f")
 
 
+def _parse_decimal(raw: str) -> Decimal | None:
+    """
+    Пытается преобразовать строку raw в Decimal.
+    Возвращает None, если преобразование не удалось.
+    """
+    try:
+        return Decimal(str(raw))
+    except (InvalidOperation, TypeError):
+        return None
+
+
+def _find_override_by_price(company, model, price_field, price: Decimal):
+    """
+    Ищет override-запись по заданной цене.
+    Возвращает объект модели или None.
+    """
+    return model.objects.filter(company=company, **{price_field: price}).first()
+
+
+def _find_catalog_by_price(model, price_field, price: Decimal):
+    """
+    Ищет элемент каталога по заданной цене.
+    Если не найдено, возвращает первый элемент каталога.
+    """
+    obj = model.objects.filter(**{price_field: price}).first()
+    return obj if obj else model.objects.first()
+
+
+def _resolve_component(
+    raw: str,
+    company,
+    OverrideModel,
+    CatalogModel,
+    lookup_field: str,
+    catalog_price_field: str,
+    override_price_field: str = "price",
+) -> tuple[Decimal, object]:
+    """
+    Универсальный метод для получения цены и связанного объекта:
+    1) Если raw как Decimal:
+       - сначала ищет override-запись по цене,
+       - затем в каталоге по полю цен,
+       - иначе берёт первый элемент каталога.
+    2) Если raw не число:
+       - ищет override-запись по lookup_field,
+       - иначе берёт элемент каталога по lookup_field.
+    Возвращает кортеж (price, связанный объект).
+    """
+    # путь для числового ввода
+    dec = _parse_decimal(raw)
+    if dec is not None:
+        setting = _find_override_by_price(
+            company, OverrideModel, override_price_field, dec
+        )
+        if setting:
+            return setting.price, getattr(setting, lookup_field)
+        catalog_obj = _find_catalog_by_price(CatalogModel, catalog_price_field, dec)
+        return dec, catalog_obj
+
+    # путь для текстового ввода (код или название)
+    key = raw.strip()
+    try:
+        setting = OverrideModel.objects.get(company=company, **{lookup_field: key})
+        return setting.price, getattr(setting, lookup_field)
+    except OverrideModel.DoesNotExist:
+        catalog_obj = get_object_or_404(CatalogModel, **{lookup_field: key})
+        return getattr(catalog_obj, catalog_price_field), catalog_obj
+
+
 class PrintOrderSerializer(serializers.ModelSerializer):
     class Meta:
         model = PrintOrder
+        # Список полей, возвращаемых API
         fields = [
             "id",
             "company",
@@ -45,6 +118,7 @@ class PrintOrderSerializer(serializers.ModelSerializer):
             "price_breakdown",
             "created_at",
         ]
+        # Эти поля нельзя изменить через запросы
         read_only_fields = ["total_price", "price_breakdown", "created_at"]
 
 
@@ -53,7 +127,7 @@ class PrintOrderSerializer(serializers.ModelSerializer):
     examples=[
         OpenApiExample(
             "Example quote options",
-            summary="Available override options with prices",
+            summary="Пример справочных опций с ценами",
             value={
                 "formats": [{"name": "A4", "price": "150"}],
                 "papers": [{"name": "офсетная 80 г/кв. м", "price": "12"}],
@@ -79,7 +153,7 @@ class QuoteOptionsSerializer(serializers.Serializer):
         child=serializers.DictField(), help_text="Варианты финишинга с ценами"
     )
     deliveryOptions = serializers.ListSerializer(
-        child=serializers.DictField(), help_text="Доставка с ценами"
+        child=serializers.DictField(), help_text="Способы доставки с ценами"
     )
 
 
@@ -88,7 +162,7 @@ class QuoteOptionsSerializer(serializers.Serializer):
     examples=[
         OpenApiExample(
             "Example request",
-            summary="Тело запроса на создание котировки (передаём цены напрямую)",
+            summary="Запрос на создание котировки с передачей цен напрямую",
             value={
                 "format": "150",
                 "color": "50",
@@ -104,71 +178,44 @@ class QuoteOptionsSerializer(serializers.Serializer):
     ],
 )
 class QuoteCreateSerializer(serializers.Serializer):
-    format = serializers.CharField(help_text="Базовая цена формата или код")
-    color = serializers.CharField(help_text="Цена цветности или название")
-    paper = serializers.CharField(help_text="Цена бумаги или название")
-    quantity = serializers.IntegerField(min_value=1, help_text="Тираж")
+    format = serializers.CharField(help_text="Базовая цена формата или его код")
+    color = serializers.CharField(help_text="Цена цветности или ее название")
+    paper = serializers.CharField(help_text="Цена бумаги или ее название")
+    quantity = serializers.IntegerField(min_value=1, help_text="Тираж заказа")
     finishing = serializers.CharField(
         required=False,
         allow_blank=True,
-        help_text="Финишинг-цена или перечисление через запятую",
+        help_text="Цена финишинга или список цен через запятую",
     )
-    delivery = serializers.CharField(help_text="Цена доставки или название")
-    address = serializers.CharField(help_text="Адрес доставки / получения")
+    delivery = serializers.CharField(help_text="Цена доставки или название способа")
+    address = serializers.CharField(help_text="Адрес доставки/получения")
     comment = serializers.CharField(
-        required=False, allow_blank=True, help_text="Комментарий"
+        required=False, allow_blank=True, help_text="Комментарий клиента"
     )
-
-    def _parse_decimal(self, raw: str) -> Decimal | None:
-        try:
-            return Decimal(str(raw))
-        except (InvalidOperation, TypeError):
-            return None
-
-    def _resolve_override_or_default(
-        self,
-        raw: str,
-        company,
-        OverrideModel,
-        CatalogModel,
-        lookup_field,
-        catalog_price_field,
-    ):
-        """
-        Сначала пытается взять raw как Decimal
-        Если не число, ищет OverrideModel
-        Если не найдено — fallback get CatalogModel и берет его catalog_price_field
-        Возвращает (Decimal price, CatalogModel instance or None)
-        """
-        val = self._parse_decimal(raw)
-        if val is not None:
-            return val, None
-
-        filter_kwargs = {lookup_field: raw.strip()}
-        try:
-            setting = OverrideModel.objects.get(company=company, **filter_kwargs)
-            return setting.price, getattr(setting, lookup_field)
-        except OverrideModel.DoesNotExist:
-            catalog_obj = get_object_or_404(CatalogModel, **filter_kwargs)
-            return getattr(catalog_obj, catalog_price_field), catalog_obj
 
     def _calculate_breakdown(self, validated_data):
+        """
+        Считает стоимость по всем компонентам и возвращает словарь разбивки и объекты для сохранения.
+        """
         company = self.context.get("company") or CompanyProfile.objects.first()
         if not company:
-            raise serializers.ValidationError("Компания не найдена.")
+            raise serializers.ValidationError("Профиль компании не найден.")
 
         q = validated_data
-        # базовые компоненты
-        base_price, fmt_obj = self._resolve_override_or_default(
+        # получает цену и объект формата
+        base_price, fmt_obj = _resolve_component(
             q["format"], company, CompanyFormatSetting, Format, "code", "base_price"
         )
-        color_cost, color_obj = self._resolve_override_or_default(
+        # цветность
+        color_cost, color_obj = _resolve_component(
             q["color"], company, CompanyColorSetting, ColorCoefficient, "name", "value"
         )
-        paper_cost, paper_obj = self._resolve_override_or_default(
+        # бумага
+        paper_cost, paper_obj = _resolve_component(
             q["paper"], company, CompanyPaperSetting, Paper, "name", "price_per_unit"
         )
-        delivery_cost, delivery_obj = self._resolve_override_or_default(
+        # доставка
+        delivery_cost, delivery_obj = _resolve_component(
             q["delivery"],
             company,
             CompanyDeliverySetting,
@@ -176,23 +223,18 @@ class QuoteCreateSerializer(serializers.Serializer):
             "name",
             "price",
         )
-
-        # финишинг
+        # финишинг (несколько цен через запятую)
         finish_cost = Decimal(0)
         finishing_objs = []
         for part in filter(
             None, (p.strip() for p in q.get("finishing", "").split(","))
         ):
-            dec = self._parse_decimal(part)
-            if dec is not None:
-                finish_cost += dec
-            else:
-                price, obj = self._resolve_override_or_default(
-                    part, company, CompanyFinishingSetting, Finishing, "name", "price"
-                )
-                finish_cost += price
-                if obj:
-                    finishing_objs.append(obj)
+            price, obj = _resolve_component(
+                part, company, CompanyFinishingSetting, Finishing, "name", "price"
+            )
+            finish_cost += price
+            if obj:
+                finishing_objs.append(obj)
 
         quantity = q["quantity"]
         subtotal = base_price + color_cost + paper_cost + finish_cost
@@ -220,8 +262,11 @@ class QuoteCreateSerializer(serializers.Serializer):
         }
 
     def create(self, validated_data):
+        """
+        Создает запись PrintOrder на основе рассчитанной стоимости и объектов.
+        """
         data = self._calculate_breakdown(validated_data)
-        b = data["breakdown"]
+        breakdown = data["breakdown"]
         objs = data["objects"]
 
         order = PrintOrder.objects.create(
@@ -234,7 +279,7 @@ class QuoteCreateSerializer(serializers.Serializer):
             address=validated_data.get("address", ""),
             comment=validated_data.get("comment", ""),
             total_price=data["total"],
-            price_breakdown=b,
+            price_breakdown=breakdown,
         )
         if objs["finishing"]:
             order.finishing.set(objs["finishing"])
@@ -246,7 +291,7 @@ class QuoteCreateSerializer(serializers.Serializer):
     examples=[
         OpenApiExample(
             "Example breakdown",
-            summary="Пример разбивки цены",
+            summary="Пример разбивки final_price",
             value={
                 "formatCost": "150",
                 "colorCost": "50",
