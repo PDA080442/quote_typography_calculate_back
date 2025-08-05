@@ -44,5 +44,5 @@ urlpatterns = [
     # Formula
     path("formula/", include("formula.urls", namespace="formula")),
     # Order
-    path("quote/", include("orders.urls", namespace="orders")),
+    path("quote/", include(("orders.urls", "orders"), namespace="orders")),
 ]

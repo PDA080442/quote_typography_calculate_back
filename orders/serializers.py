@@ -20,7 +20,6 @@ from catalogue.models import (
 
 
 def _fmt_decimal(d: Decimal) -> str:
-    # Приводит Decimal к компактной строке (целое без .00, иначе нормализует)
     if d is None:
         return "0"
     if d == d.quantize(1):
@@ -105,163 +104,99 @@ class QuoteOptionsSerializer(serializers.Serializer):
     ],
 )
 class QuoteCreateSerializer(serializers.Serializer):
-    format = serializers.CharField(
-        help_text="Базовая цена формата, например '150' или код 'A4'"
-    )
-    color = serializers.CharField(
-        help_text="Цена цветности, например '50' или название '4+4'"
-    )
-    paper = serializers.CharField(
-        help_text="Цена бумаги, например '12' или название 'офсетная 80 г/кв. м'"
-    )
+    format = serializers.CharField(help_text="Базовая цена формата или код")
+    color = serializers.CharField(help_text="Цена цветности или название")
+    paper = serializers.CharField(help_text="Цена бумаги или название")
     quantity = serializers.IntegerField(min_value=1, help_text="Тираж")
     finishing = serializers.CharField(
         required=False,
         allow_blank=True,
-        help_text="Финишинг как строка-цена или перечисление через запятую, например '7' или '7,5'",
+        help_text="Финишинг-цена или перечисление через запятую",
     )
-    delivery = serializers.CharField(
-        help_text="Цена доставки, например '220' или название 'Курьер'"
-    )
+    delivery = serializers.CharField(help_text="Цена доставки или название")
     address = serializers.CharField(help_text="Адрес доставки / получения")
     comment = serializers.CharField(
-        required=False, allow_blank=True, help_text="Комментарий от клиента"
+        required=False, allow_blank=True, help_text="Комментарий"
     )
 
-    def _parse_decimal_or_none(self, raw: str) -> Decimal | None:
+    def _parse_decimal(self, raw: str) -> Decimal | None:
         try:
             return Decimal(str(raw))
         except (InvalidOperation, TypeError):
             return None
 
-    def create(self, validated_data):
+    def _resolve_override_or_default(
+        self,
+        raw: str,
+        company,
+        OverrideModel,
+        CatalogModel,
+        lookup_field,
+        catalog_price_field,
+    ):
         """
-        Делает расчёт по фиксированной формуле, создаёт PrintOrder и возвращает его.
-        Поддерживает режим, когда передаются прямые цены (числа в строках) — тогда обходятся справочники,
-        и режим с lookup по именам/кодам (если не парсятся как Decimal).
+        Сначала пытается взять raw как Decimal
+        Если не число, ищет OverrideModel
+        Если не найдено — fallback get CatalogModel и берет его catalog_price_field
+        Возвращает (Decimal price, CatalogModel instance or None)
         """
+        val = self._parse_decimal(raw)
+        if val is not None:
+            return val, None
+
+        filter_kwargs = {lookup_field: raw.strip()}
+        try:
+            setting = OverrideModel.objects.get(company=company, **filter_kwargs)
+            return setting.price, getattr(setting, lookup_field)
+        except OverrideModel.DoesNotExist:
+            catalog_obj = get_object_or_404(CatalogModel, **filter_kwargs)
+            return getattr(catalog_obj, catalog_price_field), catalog_obj
+
+    def _calculate_breakdown(self, validated_data):
         company = self.context.get("company") or CompanyProfile.objects.first()
         if not company:
             raise serializers.ValidationError("Компания не найдена.")
 
-        raw_format = validated_data["format"]
-        raw_paper = validated_data["paper"]
-        raw_color = validated_data["color"]
-        raw_delivery = validated_data["delivery"]
-        finishing_raw = validated_data.get("finishing", "") or ""
-        quantity = validated_data["quantity"]
+        q = validated_data
+        # базовые компоненты
+        base_price, fmt_obj = self._resolve_override_or_default(
+            q["format"], company, CompanyFormatSetting, Format, "code", "base_price"
+        )
+        color_cost, color_obj = self._resolve_override_or_default(
+            q["color"], company, CompanyColorSetting, ColorCoefficient, "name", "value"
+        )
+        paper_cost, paper_obj = self._resolve_override_or_default(
+            q["paper"], company, CompanyPaperSetting, Paper, "name", "price_per_unit"
+        )
+        delivery_cost, delivery_obj = self._resolve_override_or_default(
+            q["delivery"],
+            company,
+            CompanyDeliverySetting,
+            DeliveryOption,
+            "name",
+            "price",
+        )
 
-        # Попытка разобрать вход как прямые цены
-        base_price = self._parse_decimal_or_none(raw_format)
-        paper_cost = self._parse_decimal_or_none(raw_paper)
-        color_cost = self._parse_decimal_or_none(raw_color)
-        delivery_cost = self._parse_decimal_or_none(raw_delivery)
-
-        # Объекты-фоллбеки для связей
-        fmt_obj = None
-        paper_obj = None
-        color_obj = None
-        delivery_obj = None
-
-        # Если формат не число, ищет по коду или override
-        if base_price is None:
-            fmt_code = raw_format.strip()
-            try:
-                fmt_setting = CompanyFormatSetting.objects.get(
-                    company=company, format__code=fmt_code
-                )
-                base_price = fmt_setting.price
-                fmt_obj = fmt_setting.format
-            except CompanyFormatSetting.DoesNotExist:
-                fmt_obj = get_object_or_404(Format, code=fmt_code)
-                base_price = fmt_obj.base_price
-        else:
-            fmt_obj = Format.objects.first()  # placeholder, т.к. не привязан по коду
-
-        # Бумага (аналогично)
-        if paper_cost is None:
-            paper_name = raw_paper.strip()
-            try:
-                paper_setting = CompanyPaperSetting.objects.get(
-                    company=company, paper__name=paper_name
-                )
-                paper_cost = paper_setting.price
-                paper_obj = paper_setting.paper
-            except CompanyPaperSetting.DoesNotExist:
-                paper_obj = get_object_or_404(Paper, name=paper_name)
-                paper_cost = paper_obj.price_per_unit
-        else:
-            paper_obj = Paper.objects.first()
-
-        # Цветность
-        if color_cost is None:
-            color_name = raw_color.strip()
-            try:
-                color_setting = CompanyColorSetting.objects.get(
-                    company=company, color__name=color_name
-                )
-                color_cost = color_setting.price
-                color_obj = color_setting.color
-            except CompanyColorSetting.DoesNotExist:
-                color_obj = get_object_or_404(ColorCoefficient, name=color_name)
-                color_cost = color_obj.value
-        else:
-            color_obj = ColorCoefficient.objects.first()
-
-        # Доставка
-        if delivery_cost is None:
-            delivery_name = raw_delivery.strip()
-            try:
-                delivery_setting = CompanyDeliverySetting.objects.get(
-                    company=company, delivery__name=delivery_name
-                )
-                delivery_cost = delivery_setting.price
-                delivery_obj = delivery_setting.delivery
-            except CompanyDeliverySetting.DoesNotExist:
-                delivery_obj = get_object_or_404(DeliveryOption, name=delivery_name)
-                delivery_cost = delivery_obj.price
-        else:
-            delivery_obj = DeliveryOption.objects.first()
-
-        # Финишинг: строка цен через запятую или lookup по имени
+        # финишинг
         finish_cost = Decimal(0)
         finishing_objs = []
-        # Попытка как список цен
-        parts = [p.strip() for p in finishing_raw.split(",") if p.strip()]
-        parsed_prices = []
-        for p in parts:
-            dec = self._parse_decimal_or_none(p)
-            if dec is not None:
-                parsed_prices.append(dec)
-            else:
-                # lookup по имени / override
-                try:
-                    fs_setting = CompanyFinishingSetting.objects.get(
-                        company=company, finishing__name=p
-                    )
-                    finish_cost += fs_setting.price
-                    finishing_objs.append(fs_setting.finishing)
-                except CompanyFinishingSetting.DoesNotExist:
-                    fin_obj = get_object_or_404(Finishing, name=p)
-                    finish_cost += fin_obj.price
-                    finishing_objs.append(fin_obj)
-        if parsed_prices:
-            finish_cost += sum(parsed_prices)
-
-        # Гарантирует, что цены установлены
-        if (
-            base_price is None
-            or paper_cost is None
-            or color_cost is None
-            or delivery_cost is None
+        for part in filter(
+            None, (p.strip() for p in q.get("finishing", "").split(","))
         ):
-            raise serializers.ValidationError(
-                "Не удалось разобрать одну из компонент цены (format/paper/color/delivery)."
-            )
+            dec = self._parse_decimal(part)
+            if dec is not None:
+                finish_cost += dec
+            else:
+                price, obj = self._resolve_override_or_default(
+                    part, company, CompanyFinishingSetting, Finishing, "name", "price"
+                )
+                finish_cost += price
+                if obj:
+                    finishing_objs.append(obj)
 
-        # Формула: (base_price + color_cost + paper_cost + finish_cost) * quantity + delivery_cost
-        subtotal_per_unit = base_price + color_cost + paper_cost + finish_cost
-        total = subtotal_per_unit * quantity + delivery_cost
+        quantity = q["quantity"]
+        subtotal = base_price + color_cost + paper_cost + finish_cost
+        total = subtotal * quantity + delivery_cost
 
         breakdown = {
             "formatCost": _fmt_decimal(base_price),
@@ -272,22 +207,37 @@ class QuoteCreateSerializer(serializers.Serializer):
             "total": _fmt_decimal(total),
         }
 
-        # Создаёт заказ, подставляя заглушки для связей (если реальные объекты не определены выше)
+        return {
+            "breakdown": breakdown,
+            "objects": {
+                "format": fmt_obj,
+                "color": color_obj,
+                "paper": paper_obj,
+                "delivery": delivery_obj,
+                "finishing": finishing_objs,
+            },
+            "total": total,
+        }
+
+    def create(self, validated_data):
+        data = self._calculate_breakdown(validated_data)
+        b = data["breakdown"]
+        objs = data["objects"]
+
         order = PrintOrder.objects.create(
-            company=company,
-            format=fmt_obj,
-            paper=paper_obj,
-            color=color_obj,
-            quantity=quantity,
-            delivery=delivery_obj,
+            company=self.context.get("company") or CompanyProfile.objects.first(),
+            format=objs["format"],
+            paper=objs["paper"],
+            color=objs["color"],
+            quantity=validated_data["quantity"],
+            delivery=objs["delivery"],
             address=validated_data.get("address", ""),
             comment=validated_data.get("comment", ""),
-            total_price=total,
-            price_breakdown=breakdown,
+            total_price=data["total"],
+            price_breakdown=b,
         )
-        if finishing_objs:
-            order.finishing.set(finishing_objs)
-
+        if objs["finishing"]:
+            order.finishing.set(objs["finishing"])
         return order
 
 

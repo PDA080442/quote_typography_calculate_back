@@ -96,3 +96,7 @@ class QuoteCalculateAPIView(APIView):
         order = get_object_or_404(PrintOrder, pk=quote_id)
         breakdown = order.price_breakdown or {}
         return Response(PriceBreakdownSerializer(breakdown).data)
+
+
+class QuoteRetrieveAPIView(QuoteCalculateAPIView):
+    pass

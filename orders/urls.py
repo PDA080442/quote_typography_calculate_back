@@ -1,14 +1,17 @@
 from django.urls import path
-from .views import QuoteOptionsAPIView, QuoteCreateAPIView, QuoteCalculateAPIView
+from .views import (
+    QuoteOptionsAPIView,
+    QuoteCreateAPIView,
+    QuoteRetrieveAPIView,
+)
 
 app_name = "orders"
 
 urlpatterns = [
-    path("options/", QuoteOptionsAPIView.as_view(), name="quote-options"),
-    path("quote/", QuoteCreateAPIView.as_view(), name="quote-create"),
-    path(
-        "quote/<int:quote_id>/calculate/",
-        QuoteCalculateAPIView.as_view(),
-        name="quote-calculate",
-    ),
+    # GET справочные опции для клиента
+    path("quotes/options/", QuoteOptionsAPIView.as_view(), name="quotes-options"),
+    # POST создать котировку
+    path("quotes/", QuoteCreateAPIView.as_view(), name="quotes-create"),
+    # GET получить детали (разбивку + итог)
+    path("quotes/<int:pk>/", QuoteRetrieveAPIView.as_view(), name="quotes-detail"),
 ]
