@@ -3,39 +3,52 @@ from rest_framework.response import Response
 from rest_framework.permissions import AllowAny
 from rest_framework import status
 from django.shortcuts import get_object_or_404
+from drf_spectacular.utils import extend_schema
 
 from .models import QuoteLink
-from .serializers import QuoteLinkOptionsSerializer
-from users.models import CompanyProfile
+from .serializers import QuoteLinkSerializer, QuoteLinkOptionsSerializer
 from orders.serializers import QuoteCreateSerializer, QuoteCreateResponseSerializer
 
 
-class QuoteLinkAPIView(APIView):
-    """
-    Получение и использование уникальной ссылки для создания котировки.
-    GET возвращает справочные опции
-    POST принимает данные заявки, создаёт PrintOrder и возвращает его id
-    """
-
+class QuoteLinkCreateAPIView(APIView):
     permission_classes = (AllowAny,)
 
+    @extend_schema(
+        tags=["Quote Link"],
+        responses={201: QuoteLinkSerializer},
+        description="POST /quote/links/ — сгенерировать новую уникальную ссылку",
+    )
+    def post(self, request):
+        link = QuoteLink.objects.create()
+        return Response(QuoteLinkSerializer(link).data, status=status.HTTP_201_CREATED)
+
+
+class QuoteLinkAPIView(APIView):
+    permission_classes = (AllowAny,)
+
+    @extend_schema(
+        tags=["Quote Link"],
+        responses={200: QuoteLinkOptionsSerializer},
+        description="GET  /quote/{token}/ — получить token + опции котировки",
+    )
     def get(self, request, token):
-        # Находит ссылку по UUID-токену и проверяет не истекла ли она
         link = get_object_or_404(QuoteLink, token=token)
         if link.is_expired():
             return Response({"detail": "Ссылка устарела"}, status=status.HTTP_410_GONE)
 
-        # Сериализует сам объект ссылки + опции котировки
-        serializer = QuoteLinkOptionsSerializer(link)
-        return Response(serializer.data)
+        return Response(QuoteLinkOptionsSerializer(link).data)
 
+    @extend_schema(
+        tags=["Quote Link"],
+        request=QuoteCreateSerializer,
+        responses={201: QuoteCreateResponseSerializer},
+        description="POST /quote/{token}/ — создать котировку по заполненным полям",
+    )
     def post(self, request, token):
-        # Находит ссылку по UUID-токену и проверяет её актуальность
         link = get_object_or_404(QuoteLink, token=token)
         if link.is_expired():
             return Response({"detail": "Ссылка устарела"}, status=status.HTTP_410_GONE)
 
-        # Создаёт котировку, передаём тот же company в контексте
         company = CompanyProfile.objects.first()
         serializer = QuoteCreateSerializer(
             data=request.data, context={"company": company}
@@ -43,6 +56,7 @@ class QuoteLinkAPIView(APIView):
         serializer.is_valid(raise_exception=True)
         order = serializer.save()
 
-        # Отдаёт только ID созданного заказа
-        resp = QuoteCreateResponseSerializer({"id": str(order.id)})
-        return Response(resp.data, status=status.HTTP_201_CREATED)
+        return Response(
+            QuoteCreateResponseSerializer({"id": str(order.id)}).data,
+            status=status.HTTP_201_CREATED,
+        )
