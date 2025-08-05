@@ -60,6 +60,7 @@ PROJECT_APPS = [
     "formula",
     "orders",
     "directory",
+    "quote_link",
     "company.apps.CompanyConfig",
 ]
 
