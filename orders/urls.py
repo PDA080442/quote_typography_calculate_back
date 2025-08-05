@@ -2,7 +2,7 @@ from django.urls import path
 from .views import (
     QuoteOptionsAPIView,
     QuoteCreateAPIView,
-    QuoteRetrieveAPIView,
+    QuoteCalculateAPIView,
 )
 
 app_name = "orders"
@@ -13,5 +13,9 @@ urlpatterns = [
     # POST создать котировку
     path("quotes/", QuoteCreateAPIView.as_view(), name="quotes-create"),
     # GET получить детали (разбивку + итог)
-    path("quotes/<int:pk>/", QuoteRetrieveAPIView.as_view(), name="quotes-detail"),
+    path(
+        "quotes/<int:quote_id>/",
+        QuoteCalculateAPIView.as_view(),
+        name="quote-calculate",
+    ),
 ]
