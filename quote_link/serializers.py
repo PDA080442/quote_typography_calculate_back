@@ -2,25 +2,13 @@ from rest_framework import serializers
 from .models import QuoteLink
 from users.models import CompanyProfile
 from orders.serializers import QuoteOptionsSerializer
-
-
-def _serialize_override(qs, related_field_name):
-    """
-    Собирает из Override-настроек список {name, price}.
-    """
-    arr = []
-    for setting in qs.all():
-        target = getattr(setting, related_field_name)
-        name = getattr(target, "code", None) or getattr(target, "name")
-        price = getattr(setting, "price")
-        price_str = str(price.normalize() if hasattr(price, "normalize") else price)
-        arr.append({"name": name, "price": price_str})
-    return arr
+from .utils import serialize_override
 
 
 class QuoteLinkSerializer(serializers.ModelSerializer):
     """
     Сериализатор для создания новой уникальной ссылки.
+    Отдаёт только token и expires_at.
     """
 
     class Meta:
@@ -31,7 +19,8 @@ class QuoteLinkSerializer(serializers.ModelSerializer):
 
 class QuoteLinkOptionsSerializer(serializers.ModelSerializer):
     """
-    Сериализатор для GET /quote/{token}/:
+    Сериализатор для GET /quote/links/{token}/:
+    Возвращает token и справочные опции котировки.
     """
 
     options = serializers.SerializerMethodField()
@@ -45,14 +34,36 @@ class QuoteLinkOptionsSerializer(serializers.ModelSerializer):
         if not company:
             return {}
 
-        # собирает ровно тот же словарь, что и QuoteOptionsSerializer ждёт на вход
         data = {
-            "formats": _serialize_override(company.format_settings, "format"),
-            "papers": _serialize_override(company.paper_settings, "paper"),
-            "colorOptions": _serialize_override(company.color_settings, "color"),
-            "finishings": _serialize_override(company.finishing_settings, "finishing"),
-            "deliveryOptions": _serialize_override(
+            "formats": serialize_override(company.format_settings, "format"),
+            "papers": serialize_override(company.paper_settings, "paper"),
+            "colorOptions": serialize_override(company.color_settings, "color"),
+            "finishings": serialize_override(company.finishing_settings, "finishing"),
+            "deliveryOptions": serialize_override(
                 company.delivery_settings, "delivery"
             ),
         }
         return QuoteOptionsSerializer(data).data
+
+
+class QuoteLinkUseSerializer(serializers.Serializer):
+    """
+    Сериализатор для POST /quote/links/use/:
+    В body обязательно token + все поля QuoteCreateSerializer.
+    """
+
+    token = serializers.UUIDField(help_text="Уникальный токен ссылки")
+    format = serializers.CharField(help_text="Базовая цена формата или код")
+    color = serializers.CharField(help_text="Цена цветности или название")
+    paper = serializers.CharField(help_text="Цена бумаги или название")
+    quantity = serializers.IntegerField(min_value=1, help_text="Тираж")
+    finishing = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        help_text="Финишинг-цена или перечисление через запятую",
+    )
+    delivery = serializers.CharField(help_text="Цена доставки или название")
+    address = serializers.CharField(help_text="Адрес доставки / получения")
+    comment = serializers.CharField(
+        required=False, allow_blank=True, help_text="Комментарий клиента"
+    )

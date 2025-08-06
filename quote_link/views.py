@@ -6,8 +6,13 @@ from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import extend_schema
 
 from .models import QuoteLink
-from .serializers import QuoteLinkSerializer, QuoteLinkOptionsSerializer
+from .serializers import (
+    QuoteLinkSerializer,
+    QuoteLinkOptionsSerializer,
+    QuoteLinkUseSerializer,
+)
 from orders.serializers import QuoteCreateSerializer, QuoteCreateResponseSerializer
+from users.models import CompanyProfile
 
 
 class QuoteLinkCreateAPIView(APIView):
@@ -23,38 +28,47 @@ class QuoteLinkCreateAPIView(APIView):
         return Response(QuoteLinkSerializer(link).data, status=status.HTTP_201_CREATED)
 
 
-class QuoteLinkAPIView(APIView):
+class QuoteLinkOptionsAPIView(APIView):
     permission_classes = (AllowAny,)
 
     @extend_schema(
         tags=["Quote Link"],
         responses={200: QuoteLinkOptionsSerializer},
-        description="GET  /quote/{token}/ — получить token + опции котировки",
+        description="GET  /quote/links/{token}/ — получить token + опции котировки",
     )
     def get(self, request, token):
         link = get_object_or_404(QuoteLink, token=token)
         if link.is_expired():
             return Response({"detail": "Ссылка устарела"}, status=status.HTTP_410_GONE)
-
         return Response(QuoteLinkOptionsSerializer(link).data)
+
+
+class QuoteLinkUseAPIView(APIView):
+    permission_classes = (AllowAny,)
 
     @extend_schema(
         tags=["Quote Link"],
-        request=QuoteCreateSerializer,
+        request=QuoteLinkUseSerializer,
         responses={201: QuoteCreateResponseSerializer},
-        description="POST /quote/{token}/ — создать котировку по заполненным полям",
+        description="POST /quote/links/use/ — передать token и параметры, чтобы создать котировку",
     )
-    def post(self, request, token):
+    def post(self, request):
+        # сначала валидирует token + все поля котировки
+        use_ser = QuoteLinkUseSerializer(data=request.data)
+        use_ser.is_valid(raise_exception=True)
+        token = use_ser.validated_data.pop("token")
+
         link = get_object_or_404(QuoteLink, token=token)
         if link.is_expired():
             return Response({"detail": "Ссылка устарела"}, status=status.HTTP_410_GONE)
 
+        # передаёт оставшиеся поля в стандартный сериализатор
         company = CompanyProfile.objects.first()
-        serializer = QuoteCreateSerializer(
-            data=request.data, context={"company": company}
+        quote_ser = QuoteCreateSerializer(
+            data=use_ser.validated_data, context={"company": company}
         )
-        serializer.is_valid(raise_exception=True)
-        order = serializer.save()
+        quote_ser.is_valid(raise_exception=True)
+        order = quote_ser.save()
 
         return Response(
             QuoteCreateResponseSerializer({"id": str(order.id)}).data,
