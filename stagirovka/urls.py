@@ -43,6 +43,8 @@ urlpatterns = [
     path("company/", include("company.urls", namespace="company")),
     # Formula
     path("formula/", include("formula.urls", namespace="formula")),
-    # Order
+    # Orders
     path("quote/", include(("orders.urls", "orders"), namespace="orders")),
+    # Quote_link
+    path("quote/", include("quote_link.urls", namespace="quote_link")),
 ]

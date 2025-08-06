@@ -60,6 +60,7 @@ PROJECT_APPS = [
     "formula",
     "orders",
     "directory",
+    "quote_link",
     "company.apps.CompanyConfig",
 ]
 
@@ -92,6 +93,10 @@ SPECTACULAR_SETTINGS = {
         {
             "name": "Quote",
             "description": "Клиентская котировка: получение опций, приём параметров от клиента, расчёт цены с разбивкой и сохранение заказа",
+        },
+        {
+            "name": "Quote Link",
+            "description": "Уникальная ссылка, которая генерируется компанией",
         },
     ],
 }
