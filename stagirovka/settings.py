@@ -44,8 +44,6 @@ DJANGO_APPS = [
 
 DRF_APPS = [
     "rest_framework",
-    "rest_framework_simplejwt",
-    "rest_framework_simplejwt.token_blacklist",
     "drf_spectacular",
 ]
 
@@ -56,7 +54,6 @@ THIRD_PARTY_APPS = [
 PROJECT_APPS = [
     "users.apps.UsersConfig",
     "catalogue",
-    "registration",
     "formula",
     "orders",
     "directory",
@@ -70,10 +67,6 @@ AUTH_USER_MODEL = "users.User"
 
 SPECTACULAR_SETTINGS = {
     "TAGS": [
-        {
-            "name": "Auth",
-            "description": "Регистрация, вход и выход (только для компаний)",
-        },
         {
             "name": "api",
             "description": "Общая схема и контракт (OpenAPI, документация, стандарты запросов/ответов)",
@@ -102,11 +95,9 @@ SPECTACULAR_SETTINGS = {
 }
 
 REST_FRAMEWORK = {
-    "DEFAULT_AUTHENTICATION_CLASSES": [
-        "rest_framework_simplejwt.authentication.JWTAuthentication",
-    ],
+    "DEFAULT_AUTHENTICATION_CLASSES": [],
     "DEFAULT_PERMISSION_CLASSES": [
-        "rest_framework.permissions.IsAuthenticated",
+        "rest_framework.permissions.AllowAny",
     ],
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "COERCE_DECIMAL_TO_STRING": False,
