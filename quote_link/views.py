@@ -1,3 +1,4 @@
+from uuid import uuid4
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny
@@ -24,8 +25,11 @@ class QuoteLinkCreateAPIView(APIView):
         description="POST /quote/links/ — сгенерировать новую уникальную ссылку",
     )
     def post(self, request):
-        link = QuoteLink.objects.create()
+        # Генерируем настоящий UUID и сохраняем его в поле token
+        token = uuid4()
+        link = QuoteLink.objects.create(token=token)
         return Response(QuoteLinkSerializer(link).data, status=status.HTTP_201_CREATED)
+
 
 
 class QuoteLinkOptionsAPIView(APIView):
