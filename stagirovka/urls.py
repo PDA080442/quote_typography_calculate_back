@@ -42,7 +42,11 @@ urlpatterns = [
     # Formula
     path("formula/", include("formula.urls", namespace="formula")),
     # Orders
-    path("quote/", include(("orders.urls", "orders"), namespace="orders")),
+    # path("quote/", include(("orders.urls", "orders"), namespace="orders")),
     # Quote_link
-    path("quote/", include("quote_link.urls", namespace="quote_link")),
+    # path("quote/", include("quote_link.urls", namespace="quote_link")),
+    # ссылки: /quote/links/…
+    path("quote/links/", include("quote_link.urls", namespace="quote_link")),
+    # заказы: /quote/ (остальное по orders.urls)
+    path("quote/", include(("orders.urls", "orders"), namespace="orders")),
 ]
