@@ -10,25 +10,25 @@ def create_initial_reference_data(apps, schema_editor):
     ColorCoefficient = apps.get_model("catalogue", "ColorCoefficient")
 
     papers = [
-        ("газетная 40-70 г/кв. м", 0),
-        ("офсетная 80 г/кв. м", 0),
-        ("мелованная 90–300 г/кв. м.", 0),
-        ("цветная 160 г/кв. м.", 0),
+        ("Newsprint 40-70 g/sq.m", 0),
+        ("offset 80 g/sq.m", 0),
+        ("coated 90–300 g/sq.m.", 0),
+        ("color 160 g/sq.m.", 0),
     ]
     for name, price in papers:
         Paper.objects.get_or_create(name=name, defaults={"price_per_unit": price})
 
     finishings = [
-        ("ламинация", 0),
-        ("биговка", 0),
+        ("lamination", 0),
+        ("creasing", 0),
     ]
     for name, price in finishings:
         Finishing.objects.get_or_create(name=name, defaults={"price": price})
 
     deliveries = [
-        ("Курьер", 0),
-        ("Почта", 0),
-        ("Самовывоз", 0),
+        ("Courier", 0),
+        ("Post", 0),
+        ("Pickup", 0),
     ]
     for name, price in deliveries:
         DeliveryOption.objects.get_or_create(name=name, defaults={"price": price})

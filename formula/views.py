@@ -10,13 +10,13 @@ DEFAULT_FORMULA = (
     "(base_price + color_cost + paper_cost + finish_cost) * quantity + delivery_cost"
 )
 DEFAULT_DESCRIPTION_LINES = [
-    "Стоимость рассчитывается как (base_price + color_cost + paper_cost + finish_cost) * quantity + delivery_cost.",
-    "base_price — базовая цена формата.",
-    "color_cost — стоимость цветности.",
-    "paper_cost — стоимость бумаги.",
-    "finish_cost — сумма выбранных финишингов.",
-    "quantity — тираж.",
-    "delivery_cost — доставка.",
+    "The cost is calculated as (base_price + color_cost + paper_cost + finish_cost) * quantity + delivery_cost.",
+    "base_price — price for format.",
+    "color_cost — price for chrome.",
+    "paper_cost — price for paper type.",
+    "finish_cost — sum of selected finishings.",
+    "quantity — price for quantity.",
+    "delivery_cost — price for delivery.",
 ]
 
 
