@@ -52,9 +52,9 @@ class PriceItemSerializer(serializers.Serializer):
             value={
                 "formats": [{"name": "A4", "price": "150.00"}],
                 "colorOptions": [{"name": "4+4", "price": "50.00"}],
-                "papers": [{"name": "офсетная 80 г/кв. м", "price": "12.00"}],
-                "finishings": [{"name": "ламинация", "price": "7.00"}],
-                "deliveryOptions": [{"name": "Курьер", "price": "220.00"}],
+                "papers": [{"name": "offset 80 g/sq.m", "price": "12.00"}],
+                "finishings": [{"name": "lamination", "price": "7.00"}],
+                "deliveryOptions": [{"name": "Courier", "price": "220.00"}],
                 "formula": "(base_price + color_cost + paper_cost + finish_cost) * quantity + delivery_cost",
             },
             response_only=True,
@@ -67,7 +67,7 @@ class PriceItemSerializer(serializers.Serializer):
                 "colorOptions": [{"name": "4+4", "price": "60.00"}],
                 "papers": [{"name": "офсетная 80 г/кв. м", "price": "11.50"}],
                 "finishings": [{"name": "ламинация", "price": "5.00"}],
-                "deliveryOptions": [{"name": "Курьер", "price": "200.00"}],
+                "deliveryOptions": [{"name": "Courier", "price": "200.00"}],
             },
             request_only=True,
         ),
@@ -109,7 +109,7 @@ class CompanySettingsSerializer(serializers.Serializer):
         if "delivery_options" in data and "deliveryOptions" not in data:
             transformed["deliveryOptions"] = data["delivery_options"]
         return super().to_internal_value(transformed)
-
+    
     def validate_formula(self, value):
         if not value or not value.strip():
             raise serializers.ValidationError("Формула не может быть пустой.")
